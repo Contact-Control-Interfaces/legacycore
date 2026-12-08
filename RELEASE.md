@@ -193,7 +193,9 @@ git push origin v3.0.3
 ```
 
 If `main` has commits `staging` lacks, bring them into `staging` first and cut a
-new rc. Afterwards, bump `VERSION` on `staging` to the next version.
+new rc. Afterwards, bump `VERSION` on `staging` to the next version, and
+`version` in `python/pyproject.toml` in the same commit: every `build-linux` leg
+fails until the two agree.
 
 ### 5. Watch the pipeline
 

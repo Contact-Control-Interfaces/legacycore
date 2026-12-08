@@ -11,7 +11,7 @@ build-backend = "setuptools.build_meta"
 name = "contactci"
 # Core's version: the VERSION file at the repository root. Change the two
 # together; python/tests/test_packaging.py fails until they agree.
-version = "3.0.4"
+version = "3.0.5"
 description = "Python binding over Contact CI Core's C API (libccic)"
 requires-python = ">=3.10"
 dependencies = []
