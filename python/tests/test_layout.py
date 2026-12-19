@@ -28,6 +28,7 @@ STRUCTS = {
     "HapticState": contactci.HapticState,
     "DeviceDescription": contactci.DeviceDescription,
     "ClientDescription": contactci.ClientDescription,
+    "CciDeviceStatus": contactci.CciDeviceStatus,
 }
 
 MACROS = [
@@ -41,6 +42,7 @@ MACROS = [
     "CONTACTCI_HAPTIC_REGION_SIZE",
     "CONTACTCI_HAPTIC_REGION_LEFT_OFFSET",
     "CONTACTCI_HAPTIC_REGION_RIGHT_OFFSET",
+    "CCI_DEVICE_STATUS_V1_SIZE",
 ]
 
 # The field groups of HapticState, each with the header's constant for its thumb field
@@ -68,6 +70,9 @@ def probe_source():
         lines.append(f'    printf("macro {macro} %ld\\n", (long) {macro});')
     for status in contactci.CciStatus:
         lines.append(f'    printf("status {status.name} %d\\n", (int) {status.name});')
+    for hand in contactci.CciHand:
+        lines.append(f'    printf("hand {hand.name} %d\\n", (int) {hand.name});')
+    lines.append('    printf("sizeof CciHand %zu\\n", sizeof(CciHand));')
     lines += ["    return 0;", "}", ""]
     return "\n".join(lines)
 
@@ -153,6 +158,18 @@ class LayoutTest(unittest.TestCase):
         self.assertEqual(self.c["macro CONTACTCI_HAPTIC_REGION_LEFT_OFFSET"], 0)
         self.assertEqual(self.c["macro CONTACTCI_HAPTIC_REGION_RIGHT_OFFSET"], ctypes.sizeof(contactci.HapticState))
 
+    def test_device_status_is_the_first_version_with_no_padding(self):
+        self.assertEqual(contactci.DEVICE_STATUS_V1_SIZE, self.c["macro CCI_DEVICE_STATUS_V1_SIZE"])
+        self.assertEqual(ctypes.sizeof(contactci.CciDeviceStatus), contactci.DEVICE_STATUS_V1_SIZE)
+        fields = contactci.CciDeviceStatus._fields_
+        self.assertEqual(sum(ctypes.sizeof(c_type) for _, c_type in fields), contactci.DEVICE_STATUS_V1_SIZE)
+
+    def test_device_status_has_the_headers_fields_in_order(self):
+        header = read_header(support.C_API_HEADER)
+        body = re.search(r"typedef struct CciDeviceStatus\s*\{(.*?)\}", header, flags=re.DOTALL).group(1)
+        declared = re.findall(r"(\w+)(?:\[\d+\])?\s*;", body)
+        self.assertEqual(declared, [name for name, _ in contactci.CciDeviceStatus._fields_])
+
     def test_status_codes_are_the_headers(self):
         for status in contactci.CciStatus:
             with self.subTest(status=status.name):
@@ -163,10 +180,22 @@ class LayoutTest(unittest.TestCase):
         declared = [entry.split("=")[0].strip() for entry in body.split(",") if entry.strip()]
         self.assertEqual(declared, [status.name for status in contactci.CciStatus])
 
+    def test_hands_are_the_headers(self):
+        for hand in contactci.CciHand:
+            with self.subTest(hand=hand.name):
+                self.assertEqual(int(hand), self.c[f"hand {hand.name}"])
+        # Passed as ctypes.c_int
+        self.assertEqual(self.c["sizeof CciHand"], ctypes.sizeof(ctypes.c_int))
+
+        header = read_header(support.C_API_HEADER)
+        body = re.search(r"typedef enum CciHand\s*\{(.*?)\}", header, flags=re.DOTALL).group(1)
+        declared = [entry.split("=")[0].strip() for entry in body.split(",") if entry.strip()]
+        self.assertEqual(declared, [hand.name for hand in contactci.CciHand])
+
     def test_every_function_the_header_declares_has_a_prototype(self):
         header = read_header(support.C_API_HEADER)
         declared = re.findall(r"CCI_API_FUNC\([^)]*\)\s*(\w+)\s*\(", header)
-        self.assertEqual(len(declared), 22)
+        self.assertEqual(len(declared), 24)
         self.assertEqual(sorted(declared), sorted(_abi.PROTOTYPES))
 
 

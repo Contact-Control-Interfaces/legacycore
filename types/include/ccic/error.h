@@ -31,7 +31,11 @@ typedef enum CciStatus {
 
     // Append new codes here only: CciStatus is positional, and the C# wrapper and existing builds rely on the values
     CCI_ERR_SESSION_PROTOCOL_MISMATCH,
-    CCI_ERR_PIPE_PERMISSION_DENIED
+    CCI_ERR_PIPE_PERMISSION_DENIED,
+    CCI_ERR_INVALID_ARGUMENT,
+    CCI_ERR_SERVICE_NOT_SUPPORTED,
+    CCI_ERR_DEVICE_NOT_SUPPORTED,
+    CCI_ERR_DEVICE_REFUSED
 } CciStatus;
 
 static const char *cci_error_messages[] = {
@@ -58,7 +62,11 @@ static const char *cci_error_messages[] = {
     "Failed to map view of shared memory",
 
     "Session initialization failed because the service implements a different Core-Service protocol version",
-    "Failed to open pipe: permission denied (on Linux, the user is not in the contactci group)"
+    "Failed to open pipe: permission denied (on Linux, the user is not in the contactci group)",
+    "Invalid argument",
+    "The service doesn't support this request; update it",
+    "The device doesn't support this setting (its connection or its firmware)",
+    "The device refused the setting or writing it failed"
 };
 
 static const char *get_error_string(CciStatus error) {

@@ -19,6 +19,7 @@ public:
     bool is_connected();
 
     std::vector<contactci::DeviceDescription> get_device_list();
+    std::vector<contactci::DeviceListEntry> get_device_list_with_status();
     std::vector<contactci::ClientDescription> get_client_list();
 
     std::optional<contactci::DeviceDescription> &get_left_device();
@@ -81,6 +82,10 @@ bool Session::Implementation::is_connected() {
 }
 
 std::vector<contactci::DeviceDescription> Session::Implementation::get_device_list() {
+    return deviceMonitor.get_devices();
+}
+
+std::vector<contactci::DeviceListEntry> Session::Implementation::get_device_list_with_status() {
     return deviceMonitor.get_value();
 }
 
@@ -136,6 +141,37 @@ bool Session::is_connected() {
 
 std::vector<contactci::DeviceDescription> Session::get_device_list() {
     return implementation->get_device_list();
+}
+
+std::vector<contactci::DeviceListEntry> Session::get_device_list_with_status() {
+    return implementation->get_device_list_with_status();
+}
+
+// Over a connection of its own, opened and closed for this one request, never this Session's:
+//  - a Windows Service older than opcode 70 hangs up on it, which would end this Session;
+//  - the reply takes up to a few seconds (the glove's write with response), and this Session's channel is locked by
+//    a spin lock that its monitor threads would spin on meanwhile;
+//  - after a timeout the reply may still arrive, and on a shared channel the next request would read it.
+// The connection is a plain Session's (session init first, as the Service requires of every connection), so the
+// Service lists it as a client for that moment.
+std::optional<contactci::DeviceHandReply> Session::set_device_hand(const std::string &serialNumber, std::uint32_t hand,
+                                                                   std::chrono::milliseconds timeout) {
+    PipeChannel channel;
+    SessionInitializationResponseMessage response = channel.initialize_session(false, false);
+
+    if (!response.ishapticaccessgranted())
+        throw contactci::Exception(CCI_ERR_SESSION_ACCESS_DENIED);
+
+#ifndef _WIN32
+    channel.take_session_descriptors(0);
+#endif
+
+    std::optional<SetDeviceHandReply> reply = channel.set_device_hand(serialNumber, hand, timeout);
+
+    if (!reply.has_value())
+        return std::nullopt;
+
+    return contactci::DeviceHandReply { reply->result(), reply->message() };
 }
 
 std::vector<contactci::ClientDescription> Session::get_client_list() {

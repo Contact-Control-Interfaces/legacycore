@@ -47,6 +47,28 @@ void PipeChannel::flush() {
         throw contactci::Exception(CCI_ERR_PIPE_FAILED_TO_FLUSH);
 }
 
+// The pipe is opened for synchronous I/O, so a ReadFile can't be given a timeout. PeekNamedPipe never blocks: poll it
+// until a byte is there. Only set_device_hand() waits like this, for a reply that takes up to a few seconds.
+bool PipeChannel::wait_readable(std::chrono::milliseconds timeout) {
+    if (!pipe)
+        throw contactci::Exception(CCI_ERR_PIPE_FAILED_TO_READ);
+
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+
+    for (;;) {
+        DWORD available = 0;
+
+        // Fails once the Service has closed its end: the next receive() reports that
+        if (!PeekNamedPipe(pipe->native_handle(), nullptr, 0, nullptr, &available, nullptr) || available > 0)
+            return true;
+
+        if (std::chrono::steady_clock::now() >= deadline)
+            return false;
+
+        Sleep(5);
+    }
+}
+
 std::string PipeChannel::receive(uint32_t numBytes) {
     DWORD read = 0;
     std::vector<char> buffer(numBytes);

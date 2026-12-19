@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include <chrono>
+#include <optional>
 #include <vector>
 #include <cstdint>
 #include <string>
@@ -28,6 +30,14 @@ namespace contactci {
         ClientListResponseMessage get_client_list();
         SessionInitializationResponseMessage initialize_session(bool isHapticSession, bool wantsHapticWriteAccess);
 
+        // Sends SetDeviceHandMessage (opcode 70) and reads the SetDeviceHandReply (opcode 71). Empty when no reply
+        // started to arrive within `timeout`, or the Service closed the connection instead of answering: a Service
+        // older than opcode 70 does one or the other (Windows hangs up on an opcode it can't parse, Linux ignores
+        // it). The reply may still come later, so the channel is unusable afterwards: use a connection of its own.
+        // Throws CCI_ERR_PIPE_FAILED_TO_READ on a reply with another opcode or one that doesn't parse.
+        std::optional<SetDeviceHandReply> set_device_hand(const std::string &serialNumber, uint32_t hand,
+                                                          std::chrono::milliseconds timeout);
+
     protected:
         void send(google::protobuf::Message& msg);
 
@@ -38,6 +48,9 @@ namespace contactci {
         virtual void send(std::string data) = 0;
         virtual std::string receive(uint32_t numBytes) = 0;
         virtual void flush() = 0;
+        // True once at least one byte can be read without blocking, or the connection has closed (the next
+        // receive() then throws). False when `timeout` passed first.
+        virtual bool wait_readable(std::chrono::milliseconds timeout) = 0;
 
         uint32_t HeaderSize;
 

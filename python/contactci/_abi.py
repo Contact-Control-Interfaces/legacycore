@@ -6,7 +6,8 @@ Everything here mirrors a C declaration by hand, so a change to one of these
 headers needs the same change here:
 
     cci/packets/include/contactci/haptic_state.h   HapticState, the constants
-    ccic/include/contactci.h                       DeviceDescription, ClientDescription, PROTOTYPES
+    ccic/include/contactci.h                       DeviceDescription, CciDeviceStatus, ClientDescription,
+                                                   DEVICE_STATUS_V1_SIZE, CciHand, PROTOTYPES
     types/include/ccic/error.h                     CciStatus
 
 python/tests/test_layout.py compiles the headers and fails when they disagree.
@@ -111,6 +112,32 @@ class DeviceDescription(ctypes.Structure):
     ]
 
 
+# CCI_DEVICE_STATUS_V1_SIZE: the size of the first CciDeviceStatus, the least Core accepts
+DEVICE_STATUS_V1_SIZE = 28
+
+
+class CciDeviceStatus(ctypes.Structure):
+    """
+    struct CciDeviceStatus: what a glove in a device listing last reported about
+    itself. Set `size` to ctypes.sizeof(CciDeviceStatus) before the call; each
+    value means something only when its has* flag is set.
+    """
+
+    _fields_ = [
+        ("size", ctypes.c_uint32),
+        ("isHandUnknown", ctypes.c_bool),
+        ("hasStatus", ctypes.c_bool),
+        ("hasBatteryPercent", ctypes.c_bool),
+        ("hasTemperature", ctypes.c_bool),
+        ("hasTimeToEmpty", ctypes.c_bool),
+        ("reserved", ctypes.c_uint8 * 3),
+        ("batteryPercent", ctypes.c_uint32),
+        ("temperatureDeciCelsius", ctypes.c_int32),
+        ("timeToEmptyMinutes", ctypes.c_uint32),
+        ("lastReportCode", ctypes.c_uint32),
+    ]
+
+
 class ClientDescription(ctypes.Structure):
     """struct ClientDescription. The string belongs to Core; copy it before the transaction ends."""
 
@@ -147,6 +174,18 @@ class CciStatus(enum.IntEnum):
 
     CCI_ERR_SESSION_PROTOCOL_MISMATCH = 17
     CCI_ERR_PIPE_PERMISSION_DENIED = 18
+    CCI_ERR_INVALID_ARGUMENT = 19
+    CCI_ERR_SERVICE_NOT_SUPPORTED = 20
+    CCI_ERR_DEVICE_NOT_SUPPORTED = 21
+    CCI_ERR_DEVICE_REFUSED = 22
+
+
+class CciHand(enum.IntEnum):
+    """enum CciHand: which hand a glove is worn on, as cci_set_device_hand sets it. The wire's values."""
+
+    CCI_HAND_CLEAR = 0
+    CCI_HAND_LEFT = 1
+    CCI_HAND_RIGHT = 2
 
 
 _handle = ctypes.c_void_p            # CciSessionHandle and the two transaction handles
@@ -159,6 +198,9 @@ PROTOTYPES = {
     "cci_fetch_device_listing": (_status, [_handle, _handle, ctypes.POINTER(ctypes.c_size_t)]),
     "cci_get_device_listing": (None, [_handle, ctypes.POINTER(DeviceDescription)]),
     "cci_end_device_listing_transaction": (None, [_handle]),
+    "cci_get_device_listing_status": (_status, [_handle, ctypes.c_size_t, ctypes.POINTER(CciDeviceStatus)]),
+
+    "cci_set_device_hand": (_status, [_handle, ctypes.c_char_p, ctypes.c_int]),
 
     "cci_get_left_device": (_status, [_handle, ctypes.POINTER(DeviceDescription)]),
     "cci_get_right_device": (_status, [_handle, ctypes.POINTER(DeviceDescription)]),

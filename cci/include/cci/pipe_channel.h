@@ -29,6 +29,7 @@ namespace contactci {
         void send(std::string data) override;
         std::string receive(uint32_t numBytes) override;
         void flush() override;
+        bool wait_readable(std::chrono::milliseconds timeout) override;
 
 #ifndef _WIN32
         // The descriptors the Service attached to the session init reply (communication's

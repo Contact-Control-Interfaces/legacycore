@@ -15,11 +15,14 @@ can be used, and tested against, on a machine without Core.
 """
 
 from ._abi import (
+    DEVICE_STATUS_V1_SIZE,
     DIGITS,
     HAPTIC_REGION_SIZE,
     HAPTIC_STATE_SIZE,
     LIBRARY_ENVIRONMENT_VARIABLE,
     SONAME,
+    CciDeviceStatus,
+    CciHand,
     CciStatus,
     ClientDescription,
     DeviceDescription,
@@ -39,12 +42,15 @@ from ._session import (
 )
 
 __all__ = [
+    "DEVICE_STATUS_V1_SIZE",
     "DIGITS",
     "HAPTIC_REGION_SIZE",
     "HAPTIC_STATE_SIZE",
     "LIBRARY_ENVIRONMENT_VARIABLE",
     "SONAME",
+    "CciDeviceStatus",
     "CciError",
+    "CciHand",
     "CciStatus",
     "Client",
     "ClientDescription",

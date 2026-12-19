@@ -110,6 +110,39 @@ ClientListResponseMessage Channel::get_client_list() {
     return response;
 }
 
+std::optional<SetDeviceHandReply> Channel::set_device_hand(const std::string &serialNumber, uint32_t hand,
+                                                           std::chrono::milliseconds timeout) {
+    std::lock_guard<SpinLock> guard(spinLock);
+
+    SetDeviceHandMessage request;
+    request.set_serialnumber(serialNumber);
+    request.set_hand(hand);
+    send_delimited(OpCode::opSetDeviceHandMessage, request);
+
+    OpCode opcode;
+    uint32_t length;
+
+    // An old Service never answers (Linux) or hangs up (Windows): both mean it doesn't know opcode 70
+    try {
+        if (!wait_readable(timeout))
+            return std::nullopt;
+
+        receive_header(opcode, length);
+    } catch (const contactci::Exception &) {
+        return std::nullopt;
+    }
+
+    if (opcode != OpCode::opSetDeviceHandReply)
+        throw contactci::Exception(CCI_ERR_PIPE_FAILED_TO_READ);
+
+    SetDeviceHandReply reply;
+
+    if (!reply.ParseFromString(receive(length)))
+        throw contactci::Exception(CCI_ERR_PIPE_FAILED_TO_READ);
+
+    return reply;
+}
+
 SessionInitializationResponseMessage Channel::initialize_session(bool isHapticSession, bool wantsHapticWriteAccess) {
     std::lock_guard<SpinLock> guard(spinLock);
     send_initialize_session_request_message(isHapticSession, wantsHapticWriteAccess);

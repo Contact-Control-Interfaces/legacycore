@@ -79,6 +79,29 @@ void PipeChannel::flush() {
 // and one with more is truncated by the kernel and fails on MSG_CTRUNC
 static constexpr std::size_t MAX_DESCRIPTORS = 2;
 
+bool PipeChannel::wait_readable(std::chrono::milliseconds timeout) {
+    if (!pipe)
+        return true;   // receive() throws
+
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+
+    for (;;) {
+        auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
+        pollfd poll_fd { pipe->native_handle(), POLLIN, 0 };
+        int ready = poll(&poll_fd, 1, left.count() > 0 ? static_cast<int>(left.count()) : 0);
+
+        if (ready < 0 && errno == EINTR)
+            continue;
+
+        // Data, a hang-up or an error: receive() reads the data or reports the failure
+        if (ready != 0)
+            return true;
+
+        if (left.count() <= 0)
+            return false;
+    }
+}
+
 std::string PipeChannel::receive(uint32_t numBytes) {
     if (!pipe)
         throw contactci::Exception(CCI_ERR_PIPE_FAILED_TO_READ);
