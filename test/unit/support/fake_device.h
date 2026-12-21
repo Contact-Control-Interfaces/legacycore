@@ -41,6 +41,7 @@ namespace testsupport {
         Answer,    // a SetDeviceHandReply (opcode 71) with the result set_hand_reply() gave
         Ignore,    // no answer, as a Linux Service older than opcode 70 does
         HangUp,    // close the connection, as a Windows Service older than opcode 70 does
+        Stall,     // send the reply's header only and keep the connection open, as a Service stuck mid-reply does
     };
 
     // Fills a DeviceDescriptionMessage (or anything with its setters) from a FakeDevice

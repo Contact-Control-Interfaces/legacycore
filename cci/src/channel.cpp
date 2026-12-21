@@ -7,6 +7,7 @@
 
 #include <contactci/haptic_state.h>
 
+#include <algorithm>
 #include <mutex>
 
 using namespace contactci;
@@ -114,6 +115,9 @@ std::optional<SetDeviceHandReply> Channel::set_device_hand(const std::string &se
                                                            std::chrono::milliseconds timeout) {
     std::lock_guard<SpinLock> guard(spinLock);
 
+    // One deadline for the whole reply, header and body: wait_readable() alone only bounds its first byte
+    set_deadline(std::chrono::steady_clock::now() + timeout);
+
     SetDeviceHandMessage request;
     request.set_serialnumber(serialNumber);
     request.set_hand(hand);
@@ -124,7 +128,7 @@ std::optional<SetDeviceHandReply> Channel::set_device_hand(const std::string &se
 
     // An old Service never answers (Linux) or hangs up (Windows): both mean it doesn't know opcode 70
     try {
-        if (!wait_readable(timeout))
+        if (!wait_readable(*time_left()))
             return std::nullopt;
 
         receive_header(opcode, length);
@@ -141,6 +145,18 @@ std::optional<SetDeviceHandReply> Channel::set_device_hand(const std::string &se
         throw contactci::Exception(CCI_ERR_PIPE_FAILED_TO_READ);
 
     return reply;
+}
+
+void Channel::set_deadline(std::chrono::steady_clock::time_point at) {
+    deadline = at;
+}
+
+std::optional<std::chrono::milliseconds> Channel::time_left() const {
+    if (!deadline)
+        return std::nullopt;
+
+    auto left = std::chrono::ceil<std::chrono::milliseconds>(*deadline - std::chrono::steady_clock::now());
+    return (std::max)(left, std::chrono::milliseconds::zero());
 }
 
 SessionInitializationResponseMessage Channel::initialize_session(bool isHapticSession, bool wantsHapticWriteAccess) {

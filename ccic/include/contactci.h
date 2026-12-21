@@ -99,8 +99,10 @@ typedef enum CciHand {
  * any other. Setting a hand clears it from any other Bluetooth LE glove that had it.
  *
  * Blocks until the Service answers, at most about 5 seconds (it writes the hand to the glove and waits for the
- * glove's response), so don't call it on a UI thread. It uses a connection of its own, opened and closed for the
- * call, so the Session stays usable from other threads meanwhile, and calls may run at the same time.
+ * glove's response), so don't call it on a UI thread. The 5 seconds cover the whole call, from setting up its
+ * connection to reading the whole answer; a Service that stops partway through answering gives
+ * CCI_ERR_PIPE_FAILED_TO_READ. It uses a connection of its own, opened and closed for the call, so the Session stays
+ * usable from other threads meanwhile, and calls may run at the same time.
  *
  * Returns:
  *   CCI_SUCCESS                     the glove has the hand

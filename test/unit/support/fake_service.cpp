@@ -35,6 +35,16 @@ namespace testsupport {
             DWORD written = 0;
             WriteFile(pipe, data.data(), static_cast<DWORD>(data.size()), &written, nullptr);
         }
+
+        // A header announcing `body`, then nothing: a reply stuck partway through
+        void respond_header_only(HANDLE pipe, int opcode, const std::string &body) {
+            PacketHeader header;
+            header.set_opcode(opcode);
+            header.set_length(static_cast<uint32_t>(body.size()));
+            std::string data = header.SerializeAsString();
+            DWORD written = 0;
+            WriteFile(pipe, data.data(), static_cast<DWORD>(data.size()), &written, nullptr);
+        }
     }
 
     struct FakeService::Client {
@@ -98,6 +108,7 @@ namespace testsupport {
         handReplyResult_ = result;
         handReplyMessage_ = message;
     }
+    void FakeService::set_ignore_session_requests(bool ignore) { std::lock_guard g(lock_); ignoreSessionRequests_ = ignore; }
 
     DWORD WINAPI FakeService::listener_main(LPVOID self) {
         static_cast<FakeService *>(self)->listen();
@@ -143,6 +154,8 @@ namespace testsupport {
                     SessionInitializationRequestMessage request;
                     request.ParseFromString(body);
                     sessionRequests_.push_back({request.ishapticsession(), request.wantshapticwriteaccess()});
+                    if (ignoreSessionRequests_)
+                        break;
 
                     SessionInitializationResponseMessage response;
                     response.set_version(version_);
@@ -191,7 +204,10 @@ namespace testsupport {
                     SetDeviceHandReply reply;
                     reply.set_result(handReplyResult_);
                     reply.set_message(handReplyMessage_);
-                    respond(pipe, OpCode::opSetDeviceHandReply, reply.SerializeAsString());
+                    if (handRequestHandling_ == HandRequestHandling::Stall)
+                        respond_header_only(pipe, OpCode::opSetDeviceHandReply, reply.SerializeAsString());
+                    else
+                        respond(pipe, OpCode::opSetDeviceHandReply, reply.SerializeAsString());
                     break;
                 }
                 default:

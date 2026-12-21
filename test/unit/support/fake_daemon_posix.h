@@ -129,6 +129,9 @@ namespace testsupport {
         void set_hand_request_handling(HandRequestHandling handling);
         void set_hand_reply(uint32_t result, const std::string &message = "");
 
+        // Read the next session init requests but never answer them, as a stuck Service does.
+        void set_ignore_session_requests(bool ignore);
+
         // What device/client list requests return; may change while a session is open.
         void set_devices(const std::vector<FakeDevice> &devices);
         void set_clients(const std::vector<FakeClient> &clients);
@@ -182,6 +185,7 @@ namespace testsupport {
         std::string writeRegionName_ = "fd:0";
         std::string writeCounterName_ = "fd:1";
         bool splitSessionReply_ = false;
+        bool ignoreSessionRequests_ = false;
         bool descriptorOnDeviceLists_ = false;
         std::vector<FakeDevice> devices_;
         std::vector<FakeClient> clients_;

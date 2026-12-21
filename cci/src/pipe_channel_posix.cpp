@@ -110,6 +110,11 @@ std::string PipeChannel::receive(uint32_t numBytes) {
     std::vector<char> buffer(numBytes);
 
     while (read != numBytes) {
+        // With a deadline, recvmsg only once something is there: it then returns what has arrived, so a Service that
+        // stalls partway through a frame can't hold this read past the deadline
+        if (std::optional<std::chrono::milliseconds> left = time_left(); left && !wait_readable(*left))
+            throw contactci::Exception(CCI_ERR_PIPE_FAILED_TO_READ);
+
         // recvmsg with a control buffer on every call, not just the first: the Service attaches the Session's
         // descriptors to the first byte of the session init reply, and a short read can split that frame anywhere
         // (contract §3)

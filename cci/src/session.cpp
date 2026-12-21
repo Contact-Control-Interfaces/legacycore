@@ -5,6 +5,9 @@
 #include "cci/session.h"
 #include "cci/value_monitor.h"
 
+#include <algorithm>
+#include <chrono>
+
 using namespace contactci;
 
 class Session::Implementation {
@@ -154,9 +157,14 @@ std::vector<contactci::DeviceListEntry> Session::get_device_list_with_status() {
 //  - after a timeout the reply may still arrive, and on a shared channel the next request would read it.
 // The connection is a plain Session's (session init first, as the Service requires of every connection), so the
 // Service lists it as a client for that moment.
+// `timeout` bounds the whole call: one deadline, set before the session init reply is read, covers it and the hand
+// reply, so a Service that stalls anywhere (even partway through a frame) can't hold the caller longer.
 std::optional<contactci::DeviceHandReply> Session::set_device_hand(const std::string &serialNumber, std::uint32_t hand,
                                                                    std::chrono::milliseconds timeout) {
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+
     PipeChannel channel;
+    channel.set_deadline(deadline);
     SessionInitializationResponseMessage response = channel.initialize_session(false, false);
 
     if (!response.ishapticaccessgranted())
@@ -166,7 +174,10 @@ std::optional<contactci::DeviceHandReply> Session::set_device_hand(const std::st
     channel.take_session_descriptors(0);
 #endif
 
-    std::optional<SetDeviceHandReply> reply = channel.set_device_hand(serialNumber, hand, timeout);
+    // What the session init left of the deadline
+    auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
+    std::optional<SetDeviceHandReply> reply =
+        channel.set_device_hand(serialNumber, hand, (std::max)(left, std::chrono::milliseconds::zero()));
 
     if (!reply.has_value())
         return std::nullopt;

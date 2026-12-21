@@ -161,6 +161,7 @@ namespace testsupport {
         handReplyResult_ = result;
         handReplyMessage_ = message;
     }
+    void FakeDaemon::set_ignore_session_requests(bool ignore) { std::lock_guard g(lock_); ignoreSessionRequests_ = ignore; }
     void FakeDaemon::set_protocol_version(uint32_t version) { std::lock_guard g(lock_); protocolVersion_ = version; }
     void FakeDaemon::set_session_reply_opcode(int opcode) { std::lock_guard g(lock_); sessionReplyOpcode_ = opcode; }
     void FakeDaemon::set_unparseable_session_reply(bool unparseable) { std::lock_guard g(lock_); unparseableSessionReply_ = unparseable; }
@@ -268,6 +269,8 @@ namespace testsupport {
                         protocolErrors_.push_back("a session init request for protocol version " +
                                                   std::to_string(request.protocolversion()) + ", not " +
                                                   std::to_string(CONTACTCI_PROTOCOL_VERSION));
+                    if (ignoreSessionRequests_)
+                        continue;
 
                     // §3: a reply with any other version than the one requested is a refusal, and the Service
                     // closes the connection after sending it, having created nothing.
@@ -357,6 +360,15 @@ namespace testsupport {
                     SetDeviceHandReply message;
                     message.set_result(handReplyResult_);
                     message.set_message(handReplyMessage_);
+                    if (handRequestHandling_ == HandRequestHandling::Stall) {
+                        // The header announcing the reply, then nothing: a reply stuck partway through
+                        PacketHeader stuck;
+                        stuck.set_opcode(OpCode::opSetDeviceHandReply);
+                        stuck.set_length(static_cast<uint32_t>(message.ByteSizeLong()));
+                        std::string bytes = stuck.SerializeAsString();
+                        send(connection, bytes.data(), bytes.size(), MSG_NOSIGNAL);
+                        continue;
+                    }
                     opcode = OpCode::opSetDeviceHandReply;
                     response = message.SerializeAsString();
                     break;

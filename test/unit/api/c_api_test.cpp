@@ -371,6 +371,40 @@ TEST_F(CApiSetDeviceHandTest, AServiceThatNeverAnswersDoesntSupportItAfterTheTim
     EXPECT_EQ(cci_set_device_hand(s.handle, "8813BF63E182", CCI_HAND_LEFT), CCI_NO_DEVICE);
 }
 
+TEST_F(CApiSetDeviceHandTest, AServiceStuckPartwayThroughItsReplyFailsWithinTheTimeout) {
+    // The reply's header comes, its body never does: the deadline covers the whole reply, not its first byte
+    service->set_hand_request_handling(testsupport::HandRequestHandling::Stall);
+    service->set_hand_reply(3, "why");   // a body that isn't empty, so the header alone is a partial reply
+    Session s;
+    ASSERT_EQ(cci_create_session(&s.handle), CCI_SUCCESS);
+
+    auto start = std::chrono::steady_clock::now();
+    EXPECT_EQ(cci_set_device_hand(s.handle, "8813BF63E182", CCI_HAND_LEFT), CCI_ERR_PIPE_FAILED_TO_READ);
+    auto waited = std::chrono::steady_clock::now() - start;
+    EXPECT_GE(waited, std::chrono::milliseconds(4900));
+    EXPECT_LT(waited, std::chrono::seconds(8));
+
+    EXPECT_EQ(service->hand_requests().size(), 1u);
+    expect_session_still_works(s);
+}
+
+TEST_F(CApiSetDeviceHandTest, AServiceThatNeverAnswersTheSessionInitFailsWithinTheTimeout) {
+    // The call's own connection is set up within the same deadline as the reply
+    Session s;
+    ASSERT_EQ(cci_create_session(&s.handle), CCI_SUCCESS);
+    service->set_ignore_session_requests(true);
+
+    auto start = std::chrono::steady_clock::now();
+    EXPECT_EQ(cci_set_device_hand(s.handle, "8813BF63E182", CCI_HAND_LEFT), CCI_ERR_PIPE_FAILED_TO_READ);
+    auto waited = std::chrono::steady_clock::now() - start;
+    EXPECT_GE(waited, std::chrono::milliseconds(4900));
+    EXPECT_LT(waited, std::chrono::seconds(8));
+
+    EXPECT_TRUE(service->hand_requests().empty()) << "nothing is sent before the session init is answered";
+    service->set_ignore_session_requests(false);
+    expect_session_still_works(s);
+}
+
 TEST_F(CApiSetDeviceHandTest, RejectsBadArgumentsWithoutAskingTheService) {
     Session s;
     ASSERT_EQ(cci_create_session(&s.handle), CCI_SUCCESS);
