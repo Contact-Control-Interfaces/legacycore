@@ -32,7 +32,7 @@ class LibraryTest(unittest.TestCase):
             contactci.load_library("/nonexistent/libccic.so")
 
     def test_every_declared_function_resolves_with_its_prototype(self):
-        self.assertEqual(len(_abi.PROTOTYPES), 22)
+        self.assertEqual(len(_abi.PROTOTYPES), 24)
         for name, (restype, argtypes) in _abi.PROTOTYPES.items():
             with self.subTest(function=name):
                 function = getattr(self.library, name)

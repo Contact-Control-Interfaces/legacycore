@@ -209,3 +209,48 @@ TEST(Channel, KnownDefect_MalformedResponseIsSilentlyAccepted) {
     EXPECT_EQ(result.devices(0).serialnumber(), "");
     EXPECT_FALSE(result.devices(0).isconnected());
 }
+
+// SetDeviceHandMessage (opcode 70) and its reply (opcode 71)
+
+TEST(Channel, SetDeviceHandSendsSerialAndHandAndParsesTheReply) {
+    FakeChannel channel;
+    SetDeviceHandReply reply;
+    reply.set_result(3);
+    reply.set_message("write failed");
+    channel.queue_response(OpCode::opSetDeviceHandReply, reply.SerializeAsString());
+
+    std::optional<SetDeviceHandReply> answer = channel.set_device_hand("8813BF63E182", 2, std::chrono::seconds(1));
+
+    EXPECT_EQ(channel.sent_header().opcode(), static_cast<uint32_t>(OpCode::opSetDeviceHandMessage));
+    SetDeviceHandMessage sent;
+    ASSERT_TRUE(sent.ParseFromString(channel.sent_body()));
+    EXPECT_EQ(sent.serialnumber(), "8813BF63E182");
+    EXPECT_EQ(sent.hand(), 2u);
+
+    ASSERT_TRUE(answer.has_value());
+    EXPECT_EQ(answer->result(), 3u);
+    EXPECT_EQ(answer->message(), "write failed");
+}
+
+TEST(Channel, SetDeviceHandWithNoReplyIsEmpty) {
+    FakeChannel channel;
+    EXPECT_FALSE(channel.set_device_hand("A", 1, std::chrono::milliseconds(10)).has_value());
+}
+
+TEST(Channel, SetDeviceHandOnAConnectionTheServiceClosedIsEmpty) {
+    FakeChannel channel;
+    channel.failNextReceive = true;
+    EXPECT_FALSE(channel.set_device_hand("A", 1, std::chrono::milliseconds(10)).has_value());
+}
+
+TEST(Channel, SetDeviceHandRejectsAReplyWithAnotherOpcode) {
+    FakeChannel channel;
+    channel.queue_response(OpCode::opDeviceListResponseMessage, "");
+    EXPECT_EQ(status_of([&] { channel.set_device_hand("A", 1, std::chrono::seconds(1)); }), CCI_ERR_PIPE_FAILED_TO_READ);
+}
+
+TEST(Channel, SetDeviceHandRejectsAReplyThatDoesNotParse) {
+    FakeChannel channel;
+    channel.queue_response(OpCode::opSetDeviceHandReply, std::string("\x0a\xff", 2));
+    EXPECT_EQ(status_of([&] { channel.set_device_hand("A", 1, std::chrono::seconds(1)); }), CCI_ERR_PIPE_FAILED_TO_READ);
+}

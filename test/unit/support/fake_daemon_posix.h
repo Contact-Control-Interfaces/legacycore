@@ -35,16 +35,10 @@
 #include <vector>
 #include <cstdint>
 
+#include "fake_device.h"
 #include "posix_objects.h"
 
 namespace testsupport {
-    struct FakeDevice {
-        std::string productLine;
-        std::string serialNumber;
-        bool isRight;
-        bool isConnected;
-    };
-
     struct FakeClient {
         uint32_t processId;
         std::string processName;
@@ -131,6 +125,13 @@ namespace testsupport {
         // as a Service that disconnects mid-fetch does.
         void set_drop_on_device_list(bool drop);
 
+        // How the next SetDeviceHandMessages (opcode 70) are treated, and what an answer says: result 0 by default
+        void set_hand_request_handling(HandRequestHandling handling);
+        void set_hand_reply(uint32_t result, const std::string &message = "");
+
+        // Read the next session init requests but never answer them, as a stuck Service does.
+        void set_ignore_session_requests(bool ignore);
+
         // What device/client list requests return; may change while a session is open.
         void set_devices(const std::vector<FakeDevice> &devices);
         void set_clients(const std::vector<FakeClient> &clients);
@@ -142,6 +143,7 @@ namespace testsupport {
         std::vector<SessionRequest> session_requests() const;
         int device_list_requests() const;
         int client_list_requests() const;
+        std::vector<FakeHandRequest> hand_requests() const;
         int connections_accepted() const;
         int connections_open() const;      // until the daemon sees the client close it
         std::vector<std::string> protocol_errors() const;
@@ -183,12 +185,17 @@ namespace testsupport {
         std::string writeRegionName_ = "fd:0";
         std::string writeCounterName_ = "fd:1";
         bool splitSessionReply_ = false;
+        bool ignoreSessionRequests_ = false;
         bool descriptorOnDeviceLists_ = false;
         std::vector<FakeDevice> devices_;
         std::vector<FakeClient> clients_;
         std::vector<SessionRequest> sessionRequests_;
         int deviceListRequests_ = 0;
         int clientListRequests_ = 0;
+        HandRequestHandling handRequestHandling_ = HandRequestHandling::Answer;
+        uint32_t handReplyResult_ = 0;
+        std::string handReplyMessage_;
+        std::vector<FakeHandRequest> handRequests_;
         std::vector<std::string> protocolErrors_;
     };
 

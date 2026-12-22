@@ -50,5 +50,7 @@ namespace testsupport {
             return out;
         }
         void flush() override {}
+        // Nothing queued and no failure to report: the "service" never answers
+        bool wait_readable(std::chrono::milliseconds) override { return failNextReceive || !inbound.empty(); }
     };
 }

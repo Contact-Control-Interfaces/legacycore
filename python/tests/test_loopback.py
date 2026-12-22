@@ -88,6 +88,70 @@ class LoopbackTest(unittest.TestCase):
                                                  contactci.Device("Maestro", "R-9", True, False)])
             self.assertEqual(session.clients(), [contactci.Client(321, "Game.exe"), contactci.Client(7, "glove_node")])
 
+    def test_device_status(self):
+        # A Bluetooth Classic glove with no status, a status-only Bluetooth LE glove whose hand is
+        # unknown, and one that has reported its temperature but not its battery yet
+        self.daemon.command(
+            "devices IPN,0522,left,1;IPN,8813BF63E182,unknown,0,82,251,-,3;IPN,AA,right,0,-,-15,-,0")
+        with contactci.Session() as session:
+            old, ble, partial = session.devices()
+            self.assertEqual(old, contactci.Device("IPN", "0522", False, True))
+            self.assertIsNone(old.battery_percent)
+            self.assertIsNone(old.temperature_celsius)
+            self.assertIsNone(old.last_report_code)
+
+            self.assertEqual(ble, contactci.Device(
+                "IPN", "8813BF63E182", False, False, is_hand_unknown=True,
+                battery_percent=82, temperature_celsius=25.1, last_report_code=3))
+
+            self.assertIs(partial.is_hand_unknown, False)
+            self.assertTrue(partial.is_right)
+            self.assertIsNone(partial.battery_percent)
+            self.assertEqual(partial.temperature_celsius, -1.5)
+            self.assertEqual(partial.last_report_code, 0)
+
+            # The Service signals a change and Core refetches
+            self.daemon.command("devices IPN,8813BF63E182,unknown,0,81,250,-,0")
+            self.assertTrue(eventually(lambda: session.devices()[0].battery_percent == 81))
+            self.assertIsNone(session.left_device(), "a glove whose hand is unknown is no side's device")
+
+    def test_set_device_hand(self):
+        self.daemon.command("devices IPN,8813BF63E182,unknown,0,82,251,-,0")
+        with contactci.Session() as session:
+            session.set_device_hand("8813BF63E182", contactci.CciHand.CCI_HAND_RIGHT)
+            session.set_device_hand("8813BF63E182", contactci.CciHand.CCI_HAND_CLEAR)
+            self.assertEqual(self.daemon.command("hand-requests"), "8813BF63E182,2;8813BF63E182,0")
+            # Each request had a plain Session's connection of its own
+            self.assertEqual(self.daemon.command("requests"), "001;001;001")
+
+            for result, status in [(1, contactci.CciStatus.CCI_NO_DEVICE),
+                                   (2, contactci.CciStatus.CCI_ERR_DEVICE_NOT_SUPPORTED),
+                                   (3, contactci.CciStatus.CCI_ERR_DEVICE_REFUSED),
+                                   (4, contactci.CciStatus.CCI_ERR_INVALID_ARGUMENT)]:
+                with self.subTest(result=result):
+                    self.daemon.command(f"hand-reply {result}")
+                    with self.assertRaises(contactci.CciError) as raised:
+                        session.set_device_hand("8813BF63E182", contactci.CciHand.CCI_HAND_LEFT)
+                    self.assertEqual(raised.exception.status, status)
+
+            with self.assertRaises(contactci.CciError) as raised:
+                session.set_device_hand("", contactci.CciHand.CCI_HAND_LEFT)
+            self.assertEqual(raised.exception.status, contactci.CciStatus.CCI_ERR_INVALID_ARGUMENT)
+            self.assertIs(session.is_connected(), True)
+
+    def test_set_device_hand_with_a_service_older_than_it(self):
+        self.daemon.command("devices IPN,8813BF63E182,unknown,0,82,251,-,0")
+        with contactci.Session() as session:
+            for handling in ("hangup", "ignore"):
+                with self.subTest(handling=handling):
+                    self.daemon.command(f"hand-reply {handling}")
+                    with self.assertRaises(contactci.CciError) as raised:
+                        session.set_device_hand("8813BF63E182", contactci.CciHand.CCI_HAND_LEFT)
+                    self.assertEqual(raised.exception.status, contactci.CciStatus.CCI_ERR_SERVICE_NOT_SUPPORTED)
+            # The Session's own connection was never used for it
+            self.assertIs(session.is_connected(), True)
+            self.assertEqual(len(session.devices()), 1)
+
     def test_empty_lists(self):
         with contactci.Session() as session:
             self.assertEqual(session.devices(), [])

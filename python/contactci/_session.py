@@ -17,7 +17,7 @@ import threading
 from typing import NamedTuple
 
 from . import _abi
-from ._abi import CciStatus, HapticState
+from ._abi import CciHand, CciStatus, HapticState
 
 _FIELD_NAMES = frozenset(name for name, _ in HapticState._fields_)
 
@@ -45,12 +45,26 @@ class SessionClosedError(ContactCiError):
 
 
 class Device(NamedTuple):
-    """A glove the Service knows, copied out of Core."""
+    """
+    A glove the Service knows, copied out of Core.
+
+    The status fields are None when the glove doesn't report the value (IPN and
+    EP gloves over Bluetooth Classic or USB, and every glove of an older
+    Service) or hasn't reported it yet: "not reported", never 0. Only
+    Session.devices() fills them; left_device() and right_device() don't.
+    When is_hand_unknown is True, is_right means nothing: the Service lists the
+    glove (a Bluetooth LE IPN glove) for its status only and never drives it.
+    """
 
     product_line: str
     serial_number: str
     is_right: bool
     is_connected: bool
+    is_hand_unknown: bool = False
+    battery_percent: int | None = None          # 0 to 100
+    temperature_celsius: float | None = None    # to 0.1 degree
+    time_to_empty_minutes: int | None = None
+    last_report_code: int | None = None         # 0 when none yet; None when there is no status
 
 
 class Client(NamedTuple):
@@ -263,14 +277,53 @@ class Session:
         return self._side_device("cci_get_right_device")
 
     def devices(self) -> list[Device]:
-        """Every glove the Service knows, connected or not."""
-        return self._listing("device", _abi.DeviceDescription, _device)
+        """Every glove the Service knows, connected or not, with what each reported about itself."""
+        return self._listing("device", _abi.DeviceDescription, _device, self._with_status)
+
+    def _with_status(self, transaction: int, index: int, device: Device) -> Device:
+        status = _abi.CciDeviceStatus()
+        status.size = ctypes.sizeof(status)
+        self._check(self._library.cci_get_device_listing_status(transaction, index, ctypes.byref(status)))
+        return device._replace(
+            is_hand_unknown=bool(status.isHandUnknown),
+            battery_percent=int(status.batteryPercent) if status.hasBatteryPercent else None,
+            temperature_celsius=status.temperatureDeciCelsius / 10 if status.hasTemperature else None,
+            time_to_empty_minutes=int(status.timeToEmptyMinutes) if status.hasTimeToEmpty else None,
+            last_report_code=int(status.lastReportCode) if status.hasStatus else None,
+        )
+
+    def set_device_hand(self, serial_number: str, hand: CciHand | int) -> None:
+        """
+        Set which hand the glove listed with `serial_number` is worn on
+        (CciHand.CCI_HAND_LEFT or CCI_HAND_RIGHT), or forget it
+        (CCI_HAND_CLEAR). For Bluetooth LE IPN gloves, which don't know their
+        hand: the Service keeps it and writes it to the glove at every connection.
+
+        Blocks until the Service answers, about 5 seconds at most; other threads
+        keep using the Session meanwhile, and close() waits for it. Raises
+        CciError: CCI_NO_DEVICE (no such glove), CCI_ERR_DEVICE_NOT_SUPPORTED
+        (a Bluetooth Classic or USB glove, or its firmware), CCI_ERR_DEVICE_REFUSED
+        (the glove refused or the write failed; the Service writes the hand again
+        at the next connection) or CCI_ERR_SERVICE_NOT_SUPPORTED (an older Service).
+        """
+        encoded = serial_number.encode("utf-8")
+        with self._lock:
+            handle = self._require_open()
+            self._blocking_calls += 1
+        try:
+            # Outside the lock, like wait_global_changed(); ctypes releases the GIL
+            code = self._library.cci_set_device_hand(handle, encoded, int(hand))
+        finally:
+            with self._lock:
+                self._blocking_calls -= 1
+                self._lock.notify_all()
+        self._check(code)
 
     def clients(self) -> list[Client]:
         """Every Session the Service is serving, this one included."""
         return self._listing("client", _abi.ClientDescription, _client)
 
-    def _listing(self, kind: str, description_type, convert) -> list:
+    def _listing(self, kind: str, description_type, convert, complete=None) -> list:
         library = self._library
         with self._lock:
             handle = self._require_open()
@@ -283,7 +336,10 @@ class Session:
                 descriptions = (description_type * count.value)()
                 getattr(library, f"cci_get_{kind}_listing")(transaction, descriptions)
                 # Copied before the transaction ends: it owns the strings
-                return [convert(description) for description in descriptions]
+                items = [convert(description) for description in descriptions]
+                if complete is not None:
+                    items = [complete(transaction, index, item) for index, item in enumerate(items)]
+                return items
             finally:
                 getattr(library, f"cci_end_{kind}_listing_transaction")(transaction)
 

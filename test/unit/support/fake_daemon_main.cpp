@@ -10,9 +10,17 @@
 //   version <text>         the version later session replies carry
 //   grant <0|1>            whether later session replies grant haptic access
 //   protocol <n>           the contract version later session replies carry
-//   devices [<product>,<serial>,<left|right>,<0|1 connected>;...]
-//                          what device lists return from now on, and signal the change
+//   devices [<product>,<serial>,<left|right|unknown>,<0|1 connected>[,<status>];...]
+//                          what device lists return from now on, and signal the change.
+//                          <status> is <battery %>,<temperature 0.1 C>,<time to empty min>,<report code>,
+//                          each of the first three a number or "-" for not reported; without it
+//                          the device has no status (field 5 absent), as with an older Service.
+//                          "unknown" lists the glove with isHandUnknown set
 //   clients [<pid>,<name>;...]   likewise for client lists
+//   hand-reply <result>|ignore|hangup
+//                          how later set device hand requests (opcode 70) are treated: answered with that
+//                          result (0 by default), not answered, or answered by closing the connection
+//   hand-requests          the set device hand requests so far, as <serial>,<hand>;...
 //   session-state          a write Session's region: 144 bytes as hex, left hand first
 //   session-signals        how often a write Session has signalled a change
 //   global-state <hex>     set the global region (144 bytes as hex)
@@ -79,9 +87,23 @@ namespace {
             std::vector<testsupport::FakeDevice> devices;
             for (const auto &entry : split(argument, ';')) {
                 auto fields = split(entry, ',');
-                if (fields.size() != 4)
-                    throw std::invalid_argument("a device is <product>,<serial>,<left|right>,<0|1>");
-                devices.push_back({fields[0], fields[1], fields[2] == "right", fields[3] == "1"});
+                if (fields.size() != 4 && fields.size() != 8)
+                    throw std::invalid_argument(
+                        "a device is <product>,<serial>,<left|right|unknown>,<0|1>[,<battery|->,<deci C|->,<minutes|->,<report>]");
+                testsupport::FakeDevice device{fields[0], fields[1], fields[2] == "right", fields[3] == "1"};
+                device.isHandUnknown = fields[2] == "unknown";
+                if (fields.size() == 8) {
+                    testsupport::FakeStatus status;
+                    if (fields[4] != "-")
+                        status.batteryPercent = static_cast<std::uint32_t>(std::stoul(fields[4]));
+                    if (fields[5] != "-")
+                        status.temperatureDeciCelsius = static_cast<std::int32_t>(std::stol(fields[5]));
+                    if (fields[6] != "-")
+                        status.timeToEmptyMinutes = static_cast<std::uint32_t>(std::stoul(fields[6]));
+                    status.lastReportCode = static_cast<std::uint32_t>(std::stoul(fields[7]));
+                    device.status = status;
+                }
+                devices.push_back(device);
             }
             daemon.set_devices(devices);
             daemon.devicesChanged.set();
@@ -95,6 +117,20 @@ namespace {
             }
             daemon.set_clients(clients);
             daemon.clientsChanged.set();
+        } else if (command == "hand-reply") {
+            if (argument == "ignore") {
+                daemon.set_hand_request_handling(testsupport::HandRequestHandling::Ignore);
+            } else if (argument == "hangup") {
+                daemon.set_hand_request_handling(testsupport::HandRequestHandling::HangUp);
+            } else {
+                daemon.set_hand_request_handling(testsupport::HandRequestHandling::Answer);
+                daemon.set_hand_reply(static_cast<std::uint32_t>(std::stoul(argument)));
+            }
+        } else if (command == "hand-requests") {
+            std::string requests;
+            for (const auto &request : daemon.hand_requests())
+                requests += (requests.empty() ? "" : ";") + request.serialNumber + "," + std::to_string(request.hand);
+            return requests;
         } else if (command == "session-state") {
             return to_hex(daemon.sessionState.data(), daemon.sessionState.size());
         } else if (command == "session-signals") {

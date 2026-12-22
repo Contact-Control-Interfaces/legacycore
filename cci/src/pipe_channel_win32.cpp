@@ -6,6 +6,7 @@
 #include "cci/error.h"
 
 #include <windows.h>
+#include <algorithm>
 #include <stdexcept>
 
 using namespace contactci;
@@ -47,13 +48,49 @@ void PipeChannel::flush() {
         throw contactci::Exception(CCI_ERR_PIPE_FAILED_TO_FLUSH);
 }
 
+// The pipe is opened for synchronous I/O, so a ReadFile can't be given a timeout. PeekNamedPipe never blocks: poll it
+// until a byte is there. Only reads with a deadline (set_device_hand()'s connection) wait like this.
+bool PipeChannel::wait_readable(std::chrono::milliseconds timeout) {
+    if (!pipe)
+        throw contactci::Exception(CCI_ERR_PIPE_FAILED_TO_READ);
+
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+
+    for (;;) {
+        DWORD available = 0;
+
+        // Fails once the Service has closed its end: the next receive() reports that
+        if (!PeekNamedPipe(pipe->native_handle(), nullptr, 0, nullptr, &available, nullptr) || available > 0)
+            return true;
+
+        if (std::chrono::steady_clock::now() >= deadline)
+            return false;
+
+        Sleep(5);
+    }
+}
+
 std::string PipeChannel::receive(uint32_t numBytes) {
     DWORD read = 0;
     std::vector<char> buffer(numBytes);
 
     while (read != numBytes) {
+        DWORD wanted = numBytes - read;
+
+        // With a deadline, read only what has arrived: a synchronous ReadFile can't be given a timeout, so a Service
+        // that stalls partway through a frame would otherwise hold it past the deadline. When the peek fails, the
+        // Service has closed its end and the ReadFile below fails at once.
+        if (std::optional<std::chrono::milliseconds> left = time_left()) {
+            if (!wait_readable(*left))
+                throw contactci::Exception(CCI_ERR_PIPE_FAILED_TO_READ);
+
+            DWORD available = 0;
+            if (PeekNamedPipe(pipe->native_handle(), nullptr, 0, nullptr, &available, nullptr) && available > 0)
+                wanted = (std::min)(wanted, available);   // parenthesized: windows.h may define a min macro
+        }
+
         DWORD read_this_loop = 0;
-        BOOL readSuccess = ReadFile(pipe->native_handle(), &buffer[read], numBytes - read, &read_this_loop, nullptr);
+        BOOL readSuccess = ReadFile(pipe->native_handle(), &buffer[read], wanted, &read_this_loop, nullptr);
 
         if (!readSuccess)
             throw contactci::Exception(CCI_ERR_PIPE_FAILED_TO_READ);

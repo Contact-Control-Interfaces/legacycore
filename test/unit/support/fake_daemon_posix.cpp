@@ -155,6 +155,13 @@ namespace testsupport {
     void FakeDaemon::set_interactive(bool interactive) { std::lock_guard g(lock_); interactive_ = interactive; }
     void FakeDaemon::set_grant_access(bool grant) { std::lock_guard g(lock_); grantAccess_ = grant; }
     void FakeDaemon::set_drop_on_device_list(bool drop) { std::lock_guard g(lock_); dropOnDeviceList_ = drop; }
+    void FakeDaemon::set_hand_request_handling(HandRequestHandling handling) { std::lock_guard g(lock_); handRequestHandling_ = handling; }
+    void FakeDaemon::set_hand_reply(uint32_t result, const std::string &message) {
+        std::lock_guard g(lock_);
+        handReplyResult_ = result;
+        handReplyMessage_ = message;
+    }
+    void FakeDaemon::set_ignore_session_requests(bool ignore) { std::lock_guard g(lock_); ignoreSessionRequests_ = ignore; }
     void FakeDaemon::set_protocol_version(uint32_t version) { std::lock_guard g(lock_); protocolVersion_ = version; }
     void FakeDaemon::set_session_reply_opcode(int opcode) { std::lock_guard g(lock_); sessionReplyOpcode_ = opcode; }
     void FakeDaemon::set_unparseable_session_reply(bool unparseable) { std::lock_guard g(lock_); unparseableSessionReply_ = unparseable; }
@@ -172,6 +179,7 @@ namespace testsupport {
     std::vector<SessionRequest> FakeDaemon::session_requests() const { std::lock_guard g(lock_); return sessionRequests_; }
     int FakeDaemon::device_list_requests() const { std::lock_guard g(lock_); return deviceListRequests_; }
     int FakeDaemon::client_list_requests() const { std::lock_guard g(lock_); return clientListRequests_; }
+    std::vector<FakeHandRequest> FakeDaemon::hand_requests() const { std::lock_guard g(lock_); return handRequests_; }
     std::vector<std::string> FakeDaemon::protocol_errors() const { std::lock_guard g(lock_); return protocolErrors_; }
 
     int FakeDaemon::connections_accepted() const { std::lock_guard g(connectionsLock_); return connectionsAccepted_; }
@@ -261,6 +269,8 @@ namespace testsupport {
                         protocolErrors_.push_back("a session init request for protocol version " +
                                                   std::to_string(request.protocolversion()) + ", not " +
                                                   std::to_string(CONTACTCI_PROTOCOL_VERSION));
+                    if (ignoreSessionRequests_)
+                        continue;
 
                     // §3: a reply with any other version than the one requested is a refusal, and the Service
                     // closes the connection after sending it, having created nothing.
@@ -318,10 +328,7 @@ namespace testsupport {
                     DeviceListResponseMessage message;
                     for (const auto &d : devices_) {
                         auto *m = message.add_devices();
-                        m->set_productline(d.productLine);
-                        m->set_serialnumber(d.serialNumber);
-                        m->set_isright(d.isRight);
-                        m->set_isconnected(d.isConnected);
+                        fill_device_message(*m, d);
                     }
                     opcode = OpCode::opDeviceListResponseMessage;
                     response = message.SerializeAsString();
@@ -338,6 +345,31 @@ namespace testsupport {
                         m->set_processname(c.processName);
                     }
                     opcode = OpCode::opClientListResponseMessage;
+                    response = message.SerializeAsString();
+                    break;
+                }
+                case OpCode::opSetDeviceHandMessage: {
+                    SetDeviceHandMessage request;
+                    if (!request.ParseFromString(body))
+                        protocolErrors_.push_back("a set device hand request that does not parse");
+                    handRequests_.push_back({request.serialnumber(), request.hand()});
+                    if (handRequestHandling_ == HandRequestHandling::HangUp)
+                        return;   // the client thread closes the connection
+                    if (handRequestHandling_ == HandRequestHandling::Ignore)
+                        continue;   // as a Service older than opcode 70 does: the contract (§3) lets it ignore one
+                    SetDeviceHandReply message;
+                    message.set_result(handReplyResult_);
+                    message.set_message(handReplyMessage_);
+                    if (handRequestHandling_ == HandRequestHandling::Stall) {
+                        // The header announcing the reply, then nothing: a reply stuck partway through
+                        PacketHeader stuck;
+                        stuck.set_opcode(OpCode::opSetDeviceHandReply);
+                        stuck.set_length(static_cast<uint32_t>(message.ByteSizeLong()));
+                        std::string bytes = stuck.SerializeAsString();
+                        send(connection, bytes.data(), bytes.size(), MSG_NOSIGNAL);
+                        continue;
+                    }
+                    opcode = OpCode::opSetDeviceHandReply;
                     response = message.SerializeAsString();
                     break;
                 }

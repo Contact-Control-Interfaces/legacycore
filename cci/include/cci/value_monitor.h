@@ -141,16 +141,18 @@ namespace contactci {
         }
     }
 
-    class DeviceMonitor : public EventDrivenValueMonitor<std::vector<contactci::DeviceDescription>> {
+    // The Device List with each glove's status, kept together so that one fetch gives both
+    class DeviceMonitor : public EventDrivenValueMonitor<std::vector<contactci::DeviceListEntry>> {
     public:
         DeviceMonitor(PipeChannel &channel, const std::string &eventName);
         ~DeviceMonitor();
 
+        std::vector<contactci::DeviceDescription> get_devices();
         std::optional<contactci::DeviceDescription> get_left_device();
         std::optional<contactci::DeviceDescription> get_right_device();
 
     private:
-        std::vector<contactci::DeviceDescription> get_new_value();
+        std::vector<contactci::DeviceListEntry> get_new_value();
         std::optional<contactci::DeviceDescription> connected_device(bool isRight);
     };
 

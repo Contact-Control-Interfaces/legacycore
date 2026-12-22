@@ -23,6 +23,15 @@ namespace contactci {
         bool is_connected();
         std::vector<contactci::ClientDescription> get_client_list();
         std::vector<contactci::DeviceDescription> get_device_list();
+        // The same list with each glove's status, from one fetch. Used by the C API
+        // (cci_get_device_listing_status); not in the public C++ header.
+        std::vector<contactci::DeviceListEntry> get_device_list_with_status();
+
+        // Asks the Service to set the hand of the glove listed with `serialNumber` (0 clear, 1 left, 2 right) and
+        // waits up to `timeout` for its answer. Empty when the Service didn't answer: one older than the request.
+        // Used by the C API (cci_set_device_hand); not in the public C++ header.
+        std::optional<contactci::DeviceHandReply> set_device_hand(const std::string &serialNumber, std::uint32_t hand,
+                                                                  std::chrono::milliseconds timeout);
 
         const std::optional<contactci::DeviceDescription> &get_left_device() const;
         const std::optional<contactci::DeviceDescription> &get_right_device() const;
